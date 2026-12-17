@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Space Dodger</title>
+<meta name="claude:search" content="Space Dodger is a browser arcade game. You steer a rocket left, right, up and down to dodge falling asteroids, collect fast gold coins and power-ups such as a shield, slow motion and extra life. It has a dark neon space look with a starfield, level-ups, and a local top-10 leaderboard. Similar to classic asteroid-avoider games.">
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&display=swap" rel="stylesheet">
+<style>:root{--n:#00e5ff;--p:#ff2bd6}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#05000f;color:#fff;font-family:Orbitron,Arial,sans-serif}
+#c{position:fixed;inset:0;touch-action:none}
+.scr{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px;transition:opacity .4s}
+.hide{opacity:0;pointer-events:none;visibility:hidden}
+h1{font-size:clamp(38px,9vw,84px);margin:0;line-height:1;color:var(--n);text-shadow:0 0 20px var(--n),0 0 50px var(--p)}
+h2{color:var(--p);text-shadow:0 0 15px var(--p);font-size:clamp(26px,6vw,44px);margin:0}
+button,input{font:inherit;font-size:16px;padding:12px 28px;border-radius:30px;border:2px solid var(--n);background:rgba(0,229,255,.08);color:#fff;min-width:230px}
+button{cursor:pointer;box-shadow:0 0 12px var(--n);transition:.2s}button:hover{background:var(--n);color:#000;transform:scale(1.06)}
+input{text-align:center;outline:none}
+table{border-collapse:collapse;background:rgba(0,0,0,.5);max-width:94vw}td,th{padding:7px 12px;border-bottom:1px solid #333;font-size:14px}
+th{color:var(--n)}p{max-width:560px;margin:4px;line-height:1.5}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:12px 18px;font-size:clamp(12px,3vw,18px);color:var(--n);text-shadow:0 0 8px var(--n);pointer-events:none;transition:opacity .3s}
+.s{color:#3b9dff}.m{color:#b66cff}.g{color:#3bff7a}.y{color:#ffe53b}
+.pk{color:#ff6ad5}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud" class="hide"><span id="hs">Score 0</span><span id="hl">Level 1</span><span id="hh"></span><span id="hp"></span></div>
+<section id="menu" class="scr"><h1>SPACE<br>DODGER</h1>
+ <input id="name" maxlength="30" placeholder="Enter pilot name">
+ <button id="play">▶ Play</button><button id="how">How to Play</button><button id="lb">Leaderboard</button></section>
+<section id="howto" class="scr hide"><h2>How to Play</h2>
+ <p>Move: <b>Arrow keys / A-D-W-S</b> or drag on touch screen. Pause: <b>P</b>. Restart: <b>R</b>.</p>
+ <p>Dodge asteroids. You have 3 lives; a hit gives 2 s of invincibility. Level rises every 15 s.</p>
+ <table><tr><td class="s">●</td><td>Shield (kavach) - protects you for 6 s</td></tr><tr><td class="m">●</td><td>Slow Motion (4 s)</td></tr>
+ <tr><td class="g">●</td><td>Extra Life (max 5)</td></tr><tr><td class="pk">●</td><td>Star +50 points</td></tr><tr><td class="y">●</td><td>Gold Coin - falls very fast, +20 points</td></tr></table>
+ <p>Score: 10 pts/second, +5 per asteroid dodged (+15 near miss), coin +20, power-up +25, multiplied by 1 + 0.1 x (level-1).</p>
+ <button class="back">Back</button></section>
+<section id="over" class="scr hide"><h2>GAME OVER</h2><p id="res"></p><p id="rank"></p>
+ <button id="again">Play Again</button><button id="lb2">Leaderboard</button></section>
+<section id="board" class="scr hide"><h2>Top 10 Pilots</h2><table id="tb"></table><p id="note"></p><button class="back">Back</button></section>
+<div id="pause" class="scr hide"><h2>PAUSED</h2><p>Press P to resume</p></div>
+<script>// ---- Canvas + starfield (2 parallax layers) ----
+const cv=document.getElementById('c'),cx=cv.getContext('2d');let W,H;
+function rs(){W=cv.width=innerWidth;H=cv.height=innerHeight}addEventListener('resize',rs);rs();
+const stars=[...Array(140)].map(()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random()<.5?1:2}));
+const PU={shield:{c:'#3b9dff',l:'S'},slow:{c:'#b66cff',l:'T'},life:{c:'#3bff7a',l:'+'},star:{c:'#ff6ad5',l:'★'}};
+const keys={};let target=null;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;if(['arrowleft','arrowright','arrowup','arrowdown'].includes(e.key.toLowerCase()))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+cv.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')target={x:e.clientX,y:e.clientY-50}});
+cv.addEventListener('pointerup',()=>target=null);
+
+class Asteroid{constructor(lv){this.r=14+Math.random()*26;this.x=Math.random()*W;this.y=-this.r;this.v=(110+lv*28)*(.7+Math.random()*.7);
+ this.pts=[...Array(9)].map((_,i)=>{const a=i/9*6.283,k=.75+Math.random()*.35;return[Math.cos(a)*this.r*k,Math.sin(a)*this.r*k]});this.near=false}
+ draw(){cx.beginPath();this.pts.forEach(([a,b],i)=>i?cx.lineTo(this.x+a,this.y+b):cx.moveTo(this.x+a,this.y+b));cx.closePath();cx.fillStyle='#3a3350';cx.fill();cx.strokeStyle='#ff9a3c';cx.lineWidth=2;cx.stroke()}}
+class PowerUp{constructor(){this.type=['shield','slow','life','star'][Math.random()*4|0];this.x=30+Math.random()*(W-60);this.y=-20;this.r=15}
+ draw(){const p=PU[this.type];cx.shadowBlur=18;cx.shadowColor=p.c;cx.fillStyle=p.c;cx.beginPath();cx.arc(this.x,this.y,this.r,0,7);cx.fill();cx.shadowBlur=0;cx.fillStyle='#000';cx.font='bold 16px Arial';cx.textAlign='center';cx.fillText(p.l,this.x,this.y+6)}}
+class Coin{constructor(lv){this.x=30+Math.random()*(W-60);this.y=-20;this.r=13;this.v=300+lv*25;this.ph=Math.random()*6}  // fast falling gold coin
+ draw(){const w=Math.abs(Math.cos(this.ph+performance.now()/150));cx.save();cx.translate(this.x,this.y);cx.scale(Math.max(.25,w),1);
+  cx.shadowBlur=14;cx.shadowColor='#ffd400';cx.fillStyle='#ffd400';cx.beginPath();cx.arc(0,0,this.r,0,7);cx.fill();cx.shadowBlur=0;
+  cx.strokeStyle='#b8860b';cx.lineWidth=3;cx.stroke();cx.fillStyle='#b8860b';cx.font='bold 15px Arial';cx.textAlign='center';cx.fillText('$',0,5);cx.restore()}}
+class Particle{constructor(x,y,c){const a=Math.random()*6.28,s=60+Math.random()*220;this.x=x;this.y=y;this.vx=Math.cos(a)*s;this.vy=Math.sin(a)*s;this.l=1;this.c=c}
+ draw(){cx.globalAlpha=Math.max(this.l,0);cx.fillStyle=this.c;cx.fillRect(this.x,this.y,4,4);cx.globalAlpha=1}}
+
+function drawRocket(){
+ const f=14+Math.random()*14;
+ cx.fillStyle='#ffb21a';cx.beginPath();cx.moveTo(-6,24);cx.lineTo(0,32+f);cx.lineTo(6,24);cx.fill();      // flame
+ cx.fillStyle='#fff3a0';cx.beginPath();cx.moveTo(-3,24);cx.lineTo(0,24+f);cx.lineTo(3,24);cx.fill();
+ cx.fillStyle='#ff3b4a';cx.beginPath();cx.moveTo(-9,6);cx.lineTo(-21,29);cx.lineTo(-9,22);cx.fill();       // fins
+ cx.beginPath();cx.moveTo(9,6);cx.lineTo(21,29);cx.lineTo(9,22);cx.fill();
+ cx.shadowBlur=14;cx.shadowColor='#00e5ff';cx.fillStyle='#eef6ff';cx.beginPath();cx.moveTo(0,-34);        // body
+ cx.quadraticCurveTo(13,-14,10,24);cx.lineTo(-10,24);cx.quadraticCurveTo(-13,-14,0,-34);cx.fill();cx.shadowBlur=0;
+ cx.fillStyle='#ff3b4a';cx.beginPath();cx.moveTo(0,-34);cx.quadraticCurveTo(7,-27,8,-19);cx.lineTo(-8,-19);cx.quadraticCurveTo(-7,-27,0,-34);cx.fill(); // nose cone
+ cx.fillStyle='#1fb5ff';cx.beginPath();cx.arc(0,-5,5.5,0,7);cx.fill();cx.strokeStyle='#8a9bb0';cx.lineWidth=2;cx.stroke(); // window
+}
+class Game{
+ constructor(onEnd){this.onEnd=onEnd;this.state='menu';this.last=performance.now();this.reset();requestAnimationFrame(t=>this.loop(t))}
+ reset(){this.p={x:W/2,y:H-100,inv:0,shield:0};this.ast=[];this.pu=[];this.pt=[];this.raw=0;this.lives=3;this.level=1;this.t=0;this.slow=0;this.sp=0;this.pp=5;this.co=[];this.cp=1.5;this.coins=0;this.shake=0;this.msg=0}
+ start(){this.reset();this.state='play'}
+ get mult(){return 1+.1*(this.level-1)}
+ add(n){this.raw+=n*this.mult}
+ get score(){return Math.floor(this.raw)}
+ boom(x,y,c){for(let i=0;i<26;i++)this.pt.push(new Particle(x,y,c))}
+ hit(){if(this.p.inv>0)return;if(this.p.shield>0){this.p.shield=0;this.p.inv=.6;return}
+  this.lives--;this.p.inv=2;this.shake=.4;this.boom(this.p.x,this.p.y,'#ff9a3c');if(this.lives<=0){this.state='over';this.onEnd(this)}}
+ update(dt){const p=this.p,sp=330;
+  if(keys.arrowleft||keys.a)p.x-=sp*dt;if(keys.arrowright||keys.d)p.x+=sp*dt;
+  if(keys.arrowup||keys.w)p.y-=sp*dt;if(keys.arrowdown||keys.s)p.y+=sp*dt;
+  if(target){p.x+=(target.x-p.x)*Math.min(1,dt*10);p.y+=(target.y-p.y)*Math.min(1,dt*10)}
+  p.x=Math.max(20,Math.min(W-20,p.x));p.y=Math.max(H*.5,Math.min(H-40,p.y));
+  this.t+=dt;const lv=1+Math.floor(this.t/15);if(lv>this.level){this.level=lv;this.msg=1.5}
+  this.add(10*dt);p.inv=Math.max(0,p.inv-dt);p.shield=Math.max(0,p.shield-dt);this.slow=Math.max(0,this.slow-dt);this.shake=Math.max(0,this.shake-dt);this.msg=Math.max(0,this.msg-dt);
+  const k=this.slow>0?.4:1;
+  this.sp-=dt;if(this.sp<=0){this.ast.push(new Asteroid(this.level));this.sp=Math.max(.25,.9-this.level*.08)}
+  this.pp-=dt;if(this.pp<=0){this.pu.push(new PowerUp());this.pp=5+Math.random()*4}
+  for(const a of this.ast){a.y+=a.v*dt*k;const d=Math.hypot(a.x-p.x,a.y-p.y);
+   if(d<a.r+14&&!a.dead){a.dead=1;this.hit();this.boom(a.x,a.y,'#aaa')}
+   else if(d<a.r+45&&d>a.r+14)a.near=true;
+   if(a.y>H+a.r&&!a.dead){a.dead=1;this.add(a.near?15:5)}}
+  this.ast=this.ast.filter(a=>!a.dead);
+  for(const q of this.pu){q.y+=120*dt;if(Math.hypot(q.x-p.x,q.y-p.y)<q.r+18){q.dead=1;this.boom(q.x,q.y,PU[q.type].c);
+   if(q.type=='shield')p.shield=6;if(q.type=='slow')this.slow=4;if(q.type=='life')this.lives=Math.min(5,this.lives+1);this.add(q.type=='star'?50:25)}
+   if(q.y>H+20)q.dead=1}
+  this.pu=this.pu.filter(q=>!q.dead);
+  this.cp-=dt;if(this.cp<=0){this.co.push(new Coin(this.level));this.cp=.9+Math.random()*1.4}
+  for(const c of this.co){c.y+=c.v*dt*k;if(Math.hypot(c.x-p.x,c.y-p.y)<c.r+20){c.dead=1;this.coins++;this.add(20);this.boom(c.x,c.y,'#ffd400')}if(c.y>H+20)c.dead=1}
+  this.co=this.co.filter(c=>!c.dead);
+  for(const t of this.pt){t.x+=t.vx*dt;t.y+=t.vy*dt;t.l-=dt*1.4}this.pt=this.pt.filter(t=>t.l>0)}
+ draw(){cx.save();if(this.shake>0)cx.translate((Math.random()-.5)*12,(Math.random()-.5)*12);
+  cx.fillStyle='#05000f';cx.fillRect(-20,-20,W+40,H+40);
+  for(const s of stars){s.y+=s.z*(this.state=='play'?1.4:.4);if(s.y>H){s.y=0;s.x=Math.random()*W}cx.fillStyle=s.z>1?'#fff':'#789';cx.fillRect(s.x,s.y,s.z,s.z)}
+  if(this.state!='menu'){this.ast.forEach(a=>a.draw());this.pu.forEach(q=>q.draw());this.co.forEach(c=>c.draw());this.pt.forEach(t=>t.draw());
+   if(this.state!='over'||this.lives>0){const p=this.p;if(!(p.inv>0&&Math.floor(p.inv*10)%2)){cx.save();cx.translate(p.x,p.y);
+    drawRocket();
+    if(p.shield>0){cx.fillStyle='rgba(59,157,255,.18)';cx.strokeStyle='#3b9dff';cx.lineWidth=3;cx.shadowBlur=16;cx.shadowColor='#3b9dff';cx.beginPath();cx.arc(0,0,42,0,7);cx.fill();cx.stroke();cx.shadowBlur=0}cx.restore()}}
+   if(this.msg>0){cx.fillStyle='#ff2bd6';cx.font='bold 38px Orbitron,Arial';cx.textAlign='center';cx.fillText('LEVEL UP!',W/2,H/3)}}
+  cx.restore()}
+ loop(now){const dt=Math.min(.05,(now-this.last)/1000);this.last=now;
+  if(this.state=='play')this.update(dt);this.draw();requestAnimationFrame(t=>this.loop(t))}
+}
+</script><script>const $=id=>document.getElementById(id);
+let token=null,game;
+function show(id){['menu','howto','over','board'].forEach(s=>$(s).classList.toggle('hide',s!==id));$('hud').classList.add('hide')}
+async function api(url,opt){const r=await fetch(url,opt);if(!r.ok)throw 0;return r.json()}
+async function begin(){
+ const name=$('name').value.trim()||'Pilot';localStorage.setItem('sd_name',name);
+ try{token=(await api('php/start_game.php')).token}catch(e){token=null}
+ ['menu','howto','over','board'].forEach(s=>$(s).classList.add('hide'));$('hud').classList.remove('hide');game.start()}
+async function finish(g){
+ $('hud').classList.add('hide');show('over');const name=localStorage.getItem('sd_name')||'Pilot',time=Math.floor(g.t);
+ $('res').textContent=`Score ${g.score} | Coins ${g.coins} | Level ${g.level} | Survived ${time}s`;$('rank').textContent='Saving score...';
+ try{const fd=new FormData();fd.append('name',name);fd.append('score',g.score);fd.append('level',g.level);fd.append('time',time);fd.append('token',token);
+  const r=await api('php/save_score.php',{method:'POST',body:fd});$('rank').textContent=r.ok?`Your rank: #${r.rank}`:('Not saved: '+r.error)}
+ catch(e){const l=JSON.parse(localStorage.getItem('sd_lb')||'[]');l.push({player_name:name,score:g.score,level:g.level,created_at:new Date().toISOString().slice(0,10)});
+  l.sort((a,b)=>b.score-a.score);localStorage.setItem('sd_lb',JSON.stringify(l.slice(0,10)));$('rank').textContent='Server offline - saved on this device only'}}
+async function board(){
+ show('board');const tb=$('tb');tb.textContent='';let rows,off=false;
+ try{rows=(await api('php/leaderboard.php')).scores}catch(e){rows=JSON.parse(localStorage.getItem('sd_lb')||'[]');off=true}
+ $('note').textContent=off?'(Offline mode: local scores)':'';
+ const h=tb.insertRow();['#','Name','Score','Level','Date'].forEach(t=>{const c=document.createElement('th');c.textContent=t;h.appendChild(c)});
+ rows.forEach((r,i)=>{const tr=tb.insertRow();[i+1,r.player_name,r.score,r.level,String(r.created_at).slice(0,10)].forEach(v=>tr.insertCell().textContent=v)})}
+game=new Game(finish);$('name').value=localStorage.getItem('sd_name')||'';
+$('play').onclick=$('again').onclick=begin;$('how').onclick=()=>show('howto');$('lb').onclick=$('lb2').onclick=board;
+document.querySelectorAll('.back').forEach(b=>b.onclick=()=>show('menu'));
+function hud(){if(game.state=='play'){$('hs').textContent='Score '+game.score;$('hl').textContent='Level '+game.level;
+ $('hh').textContent='♥'.repeat(game.lives);$('hp').textContent='🪙'+game.coins+'  '+(game.p.shield>0?'🛡'+game.p.shield.toFixed(0)+' ':'')+(game.slow>0?'⏱'+game.slow.toFixed(0):'')}requestAnimationFrame(hud)}hud();
+function pause(){if(game.state=='play'){game.state='pause';$('pause').classList.remove('hide')}else if(game.state=='pause'){game.state='play';game.last=performance.now();$('pause').classList.add('hide')}}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k=='p'||k=='escape')pause();if(k=='r'&&(game.state=='play'||game.state=='pause')){$('pause').classList.add('hide');begin()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&game.state=='play')pause()});
+</script></body></html>
